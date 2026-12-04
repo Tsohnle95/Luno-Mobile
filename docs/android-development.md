@@ -138,7 +138,7 @@ They do not prove real SAF grants/provider restart behavior. For affected
 acceptance, directly exercise appearance/navigation; app/external Next during
 Discover preparation; background notification/recreation; picker import and
 read/write destination grants across restart/revocation; cancel/retry/process
-death with downloads and sync; live extraction/Last.fm; and sideload update
+death with downloads and sync; live extraction/ListenBrainz; and sideload update
 permission/installer as relevant. Report device/API/provider and observations.
 No dedicated migration, worker/sync, import-recovery or APK installer suite
 currently supplies those assurances; owners document the precise gaps.

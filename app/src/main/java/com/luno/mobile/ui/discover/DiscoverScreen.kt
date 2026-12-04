@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -34,7 +33,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -46,8 +44,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luno.mobile.LunoApp
-import com.luno.mobile.data.discovery.LastfmResult
-import com.luno.mobile.data.discovery.LastfmTrack
+import com.luno.mobile.data.discovery.Recommendation
+import com.luno.mobile.data.discovery.RecommendationResult
 import com.luno.mobile.data.discovery.normalizedRecommendationKey
 import com.luno.mobile.playback.ExtractionResult
 import com.luno.mobile.playback.MusicController
@@ -58,7 +56,6 @@ import com.luno.mobile.ui.theme.AccentGreen
 import com.luno.mobile.ui.theme.Dimens
 import com.luno.mobile.ui.theme.PrimaryText
 import com.luno.mobile.ui.theme.SecondaryText
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -68,7 +65,7 @@ import kotlinx.coroutines.withContext
 private data class SeedTrack(val title: String, val artist: String)
 
 private data class PlaylistDownloadRequest(
-    val tracks: List<LastfmTrack>,
+    val tracks: List<Recommendation>,
     val batch: Boolean
 )
 
@@ -76,18 +73,12 @@ private sealed interface DiscoverUiState {
     data object Idle : DiscoverUiState
     data object Loading : DiscoverUiState
     data class Error(val message: String) : DiscoverUiState
-    data class Ready(val seed: SeedTrack, val tracks: List<LastfmTrack>) : DiscoverUiState
+    data class Ready(val tracks: List<Recommendation>) : DiscoverUiState
 }
 
 /**
- * Discover — Last.fm-powered recommendations (desktop Discovery Hub parity).
- *
- * Seeded by the current track (or the last played / last added track when
- * nothing is playing), fetched through [LastfmService]'s two-stage
- * `track.getSimilar` → `artist.getTopTracks` logic, filtered against the
- * user's library, and downloadable individually or in batch through the
- * normal acquisition pipeline (YouTube search → audio extraction →
- * [com.luno.mobile.data.repository.DownloadRepository]).
+ * Recommendations for the current, last-played, or last-added track.
+ * Downloading uses the normal acquisition pipeline, not the recommendation provider.
  */
 @Composable
 fun DiscoverScreen(
@@ -98,7 +89,6 @@ fun DiscoverScreen(
     val app = context.applicationContext as LunoApp
     val repository = app.discoveryRepository
     val downloadRepository = app.downloadRepository
-    val apiKey by repository.apiKey.collectAsState()
     val currentTrack by musicController.currentTrack.collectAsState()
     val recentlyPlayed by musicController.recentlyPlayed.collectAsState()
     val allTracks by app.libraryData.tracks.collectAsState()
@@ -111,9 +101,9 @@ fun DiscoverScreen(
             ?: allTracks.firstOrNull()?.let { SeedTrack(it.title, it.artist) }
     }
 
-    var showKeyDialog by rememberSaveable { mutableStateOf(false) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
-    var state by remember { mutableStateOf<DiscoverUiState>(DiscoverUiState.Idle) }
+    var lastLoadedRefresh by remember { mutableIntStateOf(0) }
+    var state by remember(seed) { mutableStateOf<DiscoverUiState>(DiscoverUiState.Idle) }
 
     val scope = rememberCoroutineScope()
     var downloadingKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -126,7 +116,7 @@ fun DiscoverScreen(
     var fallbackArtworkRequested by remember { mutableStateOf<Set<String>>(emptySet()) }
     val ready = state as? DiscoverUiState.Ready
 
-    fun requestFallbackArtwork(rec: LastfmTrack) {
+    fun requestFallbackArtwork(rec: Recommendation) {
         val key = recKey(rec)
         if (key in fallbackArtworkRequested) return
         fallbackArtworkRequested = fallbackArtworkRequested + key
@@ -145,8 +135,8 @@ fun DiscoverScreen(
             .forEach(::requestFallbackArtwork)
     }
 
-    LaunchedEffect(apiKey, seed, refreshTrigger) {
-        if (apiKey.isNullOrBlank() || seed == null) {
+    LaunchedEffect(seed, refreshTrigger, allTracks) {
+        if (seed == null) {
             state = DiscoverUiState.Idle
             onLoadingChanged(false)
             return@LaunchedEffect
@@ -161,17 +151,19 @@ fun DiscoverScreen(
                 artist = seed.artist,
                 title = seed.title,
                 limit = 20,
-                libraryTracks = allTracks
+                libraryTracks = allTracks,
+                refresh = refreshTrigger != lastLoadedRefresh
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            LastfmResult.Failure(error.message ?: "Could not load recommendations")
+            RecommendationResult.Failure("Could not load recommendations")
         }
         when (result) {
-            is LastfmResult.Success -> state = DiscoverUiState.Ready(seed, result.tracks)
-            is LastfmResult.Failure -> state = DiscoverUiState.Error(result.message)
+            is RecommendationResult.Success -> state = DiscoverUiState.Ready(result.tracks)
+            is RecommendationResult.Failure -> state = DiscoverUiState.Error(result.message)
         }
+        lastLoadedRefresh = refreshTrigger
         onLoadingChanged(false)
     }
 
@@ -213,7 +205,7 @@ fun DiscoverScreen(
         }
     }
 
-    fun downloadOne(rec: LastfmTrack, playlistId: Long? = null) {
+    fun downloadOne(rec: Recommendation, playlistId: Long? = null) {
         val key = recKey(rec)
         if (key in downloadingKeys) return
         downloadingKeys = downloadingKeys + key
@@ -229,7 +221,7 @@ fun DiscoverScreen(
         }
     }
 
-    fun downloadAll(tracks: List<LastfmTrack>, playlistId: Long? = null) {
+    fun downloadAll(tracks: List<Recommendation>, playlistId: Long? = null) {
         if (tracks.isEmpty() || batchRunning) return
         batchRunning = true
         batchQueued = 0
@@ -263,7 +255,7 @@ fun DiscoverScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Recommendations from Last.fm",
+                    text = "Find music similar to what you play",
                     style = MaterialTheme.typography.bodyMedium,
                     color = SecondaryText
                 )
@@ -271,12 +263,6 @@ fun DiscoverScreen(
         }
 
         when {
-            apiKey.isNullOrBlank() -> {
-                item(key = "setup") {
-                    KeySetupState(onSetKey = { showKeyDialog = true })
-                }
-            }
-
             seed == null -> {
                 item(key = "no-seed") {
                     EmptyState(
@@ -295,7 +281,6 @@ fun DiscoverScreen(
                         batchQueued = batchQueued,
                         batchTotal = batchTotal,
                         onRefresh = { refreshTrigger++ },
-                        onKeySettings = { showKeyDialog = true },
                         onDownloadAll = { downloadAll(ready?.tracks ?: emptyList()) },
                         onChoosePlaylistForAll = {
                             playlistDownloadRequest = PlaylistDownloadRequest(
@@ -344,8 +329,7 @@ fun DiscoverScreen(
                             item(key = "empty") {
                                 EmptyState(
                                     title = "No new recommendations",
-                                    subtitle = "You already have everything Last.fm considers similar to this track. " +
-                                        "Try a different seed or refresh later."
+                                    subtitle = "No similar tracks outside your library were found. Try another song."
                                 )
                             }
                         } else {
@@ -379,21 +363,6 @@ fun DiscoverScreen(
         }
     }
 
-    if (showKeyDialog) {
-        LastfmKeyDialog(
-            currentKey = apiKey,
-            onSave = { key ->
-                repository.setApiKey(key)
-                showKeyDialog = false
-            },
-            onClear = {
-                repository.clearApiKey()
-                showKeyDialog = false
-            },
-            onDismiss = { showKeyDialog = false }
-        )
-    }
-
     playlistDownloadRequest?.let { request ->
         PlaylistPickerSheet(
             onPick = { playlist ->
@@ -409,43 +378,7 @@ fun DiscoverScreen(
     }
 }
 
-private fun recKey(rec: LastfmTrack): String = normalizedRecommendationKey(rec)
-
-@Composable
-private fun KeySetupState(onSetKey: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Dimens.paddingLarge, vertical = Dimens.paddingXLarge),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = "Recommendations need your Last.fm API key",
-            style = MaterialTheme.typography.titleMedium,
-            color = PrimaryText,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(Dimens.paddingMedium))
-        Text(
-            text = "Get a free key at last.fm/api, then paste it here. It is stored encrypted " +
-                "on your device and only used to talk to Last.fm.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = SecondaryText,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(Dimens.paddingXLarge))
-        Button(
-            onClick = onSetKey,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = AccentGreen,
-                contentColor = PrimaryText
-            ),
-            shape = RoundedCornerShape(Dimens.cornerMedium)
-        ) {
-            Text("Set Last.fm API key")
-        }
-    }
-}
+private fun recKey(rec: Recommendation): String = normalizedRecommendationKey(rec)
 
 @Composable
 private fun EmptyState(title: String, subtitle: String) {
@@ -476,7 +409,6 @@ private fun SeedHeader(
     batchQueued: Int,
     batchTotal: Int,
     onRefresh: () -> Unit,
-    onKeySettings: () -> Unit,
     onDownloadAll: () -> Unit,
     onChoosePlaylistForAll: () -> Unit
 ) {
@@ -499,13 +431,6 @@ private fun SeedHeader(
                     color = PrimaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(onClick = onKeySettings) {
-                Icon(
-                    imageVector = Icons.Filled.Key,
-                    contentDescription = "Last.fm API key",
-                    tint = SecondaryText
                 )
             }
             IconButton(onClick = onRefresh) {
@@ -566,7 +491,7 @@ private fun SeedHeader(
 
 @Composable
 private fun RecommendationRow(
-    rec: LastfmTrack,
+    rec: Recommendation,
     artworkUri: String?,
     downloading: Boolean,
     onArtworkError: () -> Unit,
@@ -599,7 +524,7 @@ private fun RecommendationRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "${rec.artist} • ${(rec.match * 100).roundToInt()}% match",
+                text = rec.artist,
                 style = MaterialTheme.typography.bodySmall,
                 color = SecondaryText,
                 maxLines = 1,

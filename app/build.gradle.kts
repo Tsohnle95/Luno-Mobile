@@ -164,9 +164,6 @@ dependencies {
     // Dominant color extraction for dynamic artwork gradients
     implementation(libs.androidx.palette.ktx)
 
-    // Secure credential storage (Last.fm API key)
-    implementation(libs.security.crypto)
-
     // Core library desugaring (NewPipeExtractor v0.26.4 on minSdk 29)
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
 

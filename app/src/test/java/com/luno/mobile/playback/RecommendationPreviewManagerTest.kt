@@ -17,7 +17,7 @@ import com.google.common.truth.Truth.assertThat
 import com.luno.mobile.data.db.AppDatabase
 import com.luno.mobile.data.db.entity.DownloadState
 import com.luno.mobile.data.db.entity.Playlist
-import com.luno.mobile.data.discovery.LastfmTrack
+import com.luno.mobile.data.discovery.Recommendation
 import com.luno.mobile.data.repository.DownloadRepository
 import com.luno.mobile.data.repository.PlaylistRepository
 import java.io.File
@@ -87,8 +87,8 @@ class RecommendationPreviewManagerTest {
 
     @Test
     fun recommendationKey_isStableAcrossCaseAndOuterWhitespace() {
-        val first = LastfmTrack("  Artist Name ", " Song Title ", 0.9)
-        val second = LastfmTrack("artist name", "song title", 0.8)
+        val first = Recommendation("  Artist Name ", " Song Title ")
+        val second = Recommendation("artist name", "song title")
 
         assertThat(RecommendationPreviewManager.recommendationKey(first))
             .isEqualTo(RecommendationPreviewManager.recommendationKey(second))
@@ -96,8 +96,8 @@ class RecommendationPreviewManagerTest {
 
     @Test
     fun recommendationKey_collapsesPunctuationAccentsAndUnicodeSpacing() {
-        val first = LastfmTrack("Taco", "Puttin' on the Ritz", 0.9)
-        val duplicate = LastfmTrack("  tacó ", "Puttin\u00a0on the Ritz", 0.8)
+        val first = Recommendation("Taco", "Puttin' on the Ritz")
+        val duplicate = Recommendation("  tacó ", "Puttin\u00a0on the Ritz")
 
         assertThat(RecommendationPreviewManager.recommendationKey(first))
             .isEqualTo(RecommendationPreviewManager.recommendationKey(duplicate))
@@ -154,9 +154,9 @@ class RecommendationPreviewManagerTest {
     @Test
     fun nonDiscoverPreview_preparesSelectedAndFirstFiveRecommendations() {
         val recommendations = listOf(
-            LastfmTrack("Artist 1", "Song 1", 0.9),
-            LastfmTrack("Artist 2", "Song 2", 0.8),
-            LastfmTrack("Artist 3", "Song 3", 0.7)
+            Recommendation("Artist 1", "Song 1"),
+            Recommendation("Artist 2", "Song 2"),
+            Recommendation("Artist 3", "Song 3")
         )
 
         assertThat(
@@ -171,9 +171,9 @@ class RecommendationPreviewManagerTest {
     @Test
     fun discoverPreview_queuesTheSelectedRecommendationAndItsFollowingItems() {
         val recommendations = listOf(
-            LastfmTrack("Artist 1", "Song 1", 0.9),
-            LastfmTrack("Artist 2", "Song 2", 0.8),
-            LastfmTrack("Artist 3", "Song 3", 0.7)
+            Recommendation("Artist 1", "Song 1"),
+            Recommendation("Artist 2", "Song 2"),
+            Recommendation("Artist 3", "Song 3")
         )
 
         assertThat(
@@ -188,7 +188,7 @@ class RecommendationPreviewManagerTest {
     @Test
     fun nonDiscoverPreview_keepsTheSelectedRecommendationAheadOfTheFirstFive() {
         val recommendations = (0..11).map { index ->
-            LastfmTrack("Artist $index", "Song $index", 0.9 - index / 10.0)
+            Recommendation("Artist $index", "Song $index")
         }
 
         val prepared = RecommendationPreviewManager.recommendationsForSession(
@@ -206,7 +206,7 @@ class RecommendationPreviewManagerTest {
     @Test
     fun restartingFromAnotherRecommendation_retainsAllPreparedRecommendationsForBackNavigation() {
         val recommendations = (0..6).map { index ->
-            LastfmTrack("Artist $index", "Song $index", 0.9 - index / 10.0)
+            Recommendation("Artist $index", "Song $index")
         }
         val preparedKeys = recommendations
             .take(5)
@@ -444,7 +444,7 @@ class RecommendationPreviewManagerTest {
     @Test
     fun unpreparedSave_isQueuedOnceAndBecomesPermanentOnlyAfterCompletion() = runBlocking {
         val playlistId = database.playlistDao().insertPlaylist(Playlist(name = "Saved previews"))
-        val recommendation = LastfmTrack("Artist", "Song", 0.9)
+        val recommendation = Recommendation("Artist", "Song")
         var previewResolverCalls = 0
         var durableResolverCalls = 0
         val manager = RecommendationPreviewManager(
@@ -536,7 +536,7 @@ class RecommendationPreviewManagerTest {
             manager.attach(musicController)
             manager.setDiscoverMode(
                 enabled = true,
-                recommendations = listOf(LastfmTrack("Repeat Artist", "Ready Later", 0.9))
+                recommendations = listOf(Recommendation("Repeat Artist", "Ready Later"))
             )
             awaitPreviewState(manager) { it.active }
             shadowOf(Looper.getMainLooper()).idle()
@@ -581,7 +581,7 @@ class RecommendationPreviewManagerTest {
             }
         )
         val fetchStarted = CompletableDeferred<Unit>()
-        val fetchResult = CompletableDeferred<Result<List<LastfmTrack>>>()
+        val fetchResult = CompletableDeferred<Result<List<Recommendation>>>()
         val manager = RecommendationPreviewManager(
             context = context,
             appScope = appScope,
@@ -667,7 +667,7 @@ class RecommendationPreviewManagerTest {
 
             manager.setDiscoverMode(
                 enabled = true,
-                recommendations = listOf(LastfmTrack("Recommended Artist", "Recommended", 0.9))
+                recommendations = listOf(Recommendation("Recommended Artist", "Recommended"))
             )
             shadowOf(Looper.getMainLooper()).idle()
 
@@ -690,7 +690,7 @@ class RecommendationPreviewManagerTest {
         val seedUri = "file:///handoff-race-seed.m4a"
         val physicalNextUri = "file:///handoff-race-next.m4a"
         val previewUri = "file:///handoff-race-preview.m4a"
-        val recommendation = LastfmTrack("Race Artist", "Race Preview", 0.9)
+        val recommendation = Recommendation("Race Artist", "Race Preview")
         val player = ExoPlayer.Builder(context).build()
         player.setMediaItems(listOf(seedUri, physicalNextUri).map { uri ->
             MediaItem.Builder().setMediaId(uri).setUri(uri).build()
@@ -817,7 +817,7 @@ class RecommendationPreviewManagerTest {
             manager.attach(musicController)
             manager.setDiscoverMode(
                 enabled = true,
-                recommendations = listOf(LastfmTrack("Paused Artist", "Paused Preview", 0.9))
+                recommendations = listOf(Recommendation("Paused Artist", "Paused Preview"))
             )
             withTimeout(15_000) { resolverStarted.await() }
             shadowOf(Looper.getMainLooper()).idle()
@@ -853,7 +853,7 @@ class RecommendationPreviewManagerTest {
         val physicalNextUri = "file:///interrupted-discover-next.m4a"
         val userChoiceUri = "file:///interrupted-discover-user-choice.m4a"
         val previewUri = "file:///interrupted-discover-preview.m4a"
-        val recommendation = LastfmTrack("Intervention Artist", "Stale Preview", 0.9)
+        val recommendation = Recommendation("Intervention Artist", "Stale Preview")
         val player = ExoPlayer.Builder(context).build()
         player.setMediaItems(listOf(seedUri, physicalNextUri).map { uri ->
             MediaItem.Builder().setMediaId(uri).setUri(uri).build()
@@ -950,7 +950,7 @@ class RecommendationPreviewManagerTest {
                 MediaController.Builder(ctx, session.token).buildAsync()
             }
         )
-        val recommendation = LastfmTrack("Unavailable Artist", "Unavailable", 0.9)
+        val recommendation = Recommendation("Unavailable Artist", "Unavailable")
         val recommendationKey = RecommendationPreviewManager.recommendationKey(recommendation)
 
         try {
@@ -1010,7 +1010,7 @@ class RecommendationPreviewManagerTest {
             }
         )
         val fetchStarted = CompletableDeferred<Unit>()
-        val fetchResult = CompletableDeferred<Result<List<LastfmTrack>>>()
+        val fetchResult = CompletableDeferred<Result<List<Recommendation>>>()
         val manager = RecommendationPreviewManager(
             context = context,
             appScope = appScope,
@@ -1053,7 +1053,7 @@ class RecommendationPreviewManagerTest {
 
     @Test
     fun previewResolveTimeout_clearsSpinnerAndShowsRetryableFailure() = runBlocking {
-        val recommendation = LastfmTrack("Slow Artist", "Slow Song", 0.9)
+        val recommendation = Recommendation("Slow Artist", "Slow Song")
         val controller = MusicController(context)
         val manager = RecommendationPreviewManager(
             context = context,
@@ -1098,7 +1098,7 @@ class RecommendationPreviewManagerTest {
 
     @Test
     fun previewDownloadTimeout_clearsSpinnerAndShowsRetryableFailure() = runBlocking {
-        val recommendation = LastfmTrack("Slow Artist", "Slow Download", 0.9)
+        val recommendation = Recommendation("Slow Artist", "Slow Download")
         val controller = MusicController(context)
         val manager = RecommendationPreviewManager(
             context = context,

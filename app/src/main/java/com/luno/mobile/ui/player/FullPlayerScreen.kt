@@ -81,8 +81,8 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import com.luno.mobile.LunoApp
 import com.luno.mobile.data.db.entity.Playlist
-import com.luno.mobile.data.discovery.LastfmResult
-import com.luno.mobile.data.discovery.LastfmTrack
+import com.luno.mobile.data.discovery.Recommendation
+import com.luno.mobile.data.discovery.RecommendationResult
 import com.luno.mobile.playback.MediaTrack
 import com.luno.mobile.playback.MusicController
 import com.luno.mobile.playback.RecommendationPreviewManager
@@ -98,7 +98,6 @@ import com.luno.mobile.ui.theme.Dimens
 import com.luno.mobile.ui.theme.PrimaryBackground
 import com.luno.mobile.ui.theme.PrimaryText
 import com.luno.mobile.ui.theme.SecondaryText
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -115,7 +114,7 @@ private sealed interface FullPlayerRecommendationState {
         val seedUri: String,
         val seedArtist: String,
         val seedTitle: String,
-        val tracks: List<LastfmTrack>,
+        val tracks: List<Recommendation>,
         val requestedLimit: Int = FULL_PLAYER_RECOMMENDATION_PAGE_SIZE,
         val loadingMore: Boolean = false,
         val exhausted: Boolean = false,
@@ -129,7 +128,7 @@ private data class FullPlayerScrollPosition(
     val offset: Int
 )
 
-private fun recommendationKey(track: LastfmTrack): String =
+private fun recommendationKey(track: Recommendation): String =
     RecommendationPreviewManager.recommendationKey(track)
 
 /**
@@ -156,7 +155,6 @@ fun FullPlayerScreen(
     val app = context.applicationContext as LunoApp
     val videoState by app.temporaryVideoManager.state.collectAsState()
     fun skipToNext() = app.recommendationPreviewManager.skipToNext()
-    val apiKey by app.discoveryRepository.apiKey.collectAsState()
     val allTracks by app.libraryData.tracks.collectAsState()
     val previewState by app.recommendationPreviewManager.state.collectAsState()
     val discoverMode = previewState.discoverMode
@@ -164,7 +162,7 @@ fun FullPlayerScreen(
     var showQueueSheet by rememberSaveable { mutableStateOf(false) }
     var showActionSheet by rememberSaveable { mutableStateOf(false) }
     var recommendationRefresh by rememberSaveable { mutableIntStateOf(0) }
-    var lastLoadedRecommendationRefresh by remember { mutableIntStateOf(-1) }
+    var lastLoadedRecommendationRefresh by rememberSaveable { mutableIntStateOf(0) }
     var recommendationState by remember {
         mutableStateOf<FullPlayerRecommendationState>(FullPlayerRecommendationState.Idle)
     }
@@ -215,21 +213,21 @@ fun FullPlayerScreen(
 
     LaunchedEffect(
         recommendationSeedUri,
-        apiKey,
+        effectiveArtist,
+        effectiveTitle,
         allTracks,
         recommendationRefresh,
         previewState.active
     ) {
         if (previewState.active || currentTrack?.isTransient == true) return@LaunchedEffect
         val track = currentTrack
-        if (track == null || apiKey.isNullOrBlank()) {
+        if (track == null) {
             recommendationState = FullPlayerRecommendationState.Idle
             return@LaunchedEffect
         }
         // A session boundary (Discover toggled on/off, preview started or
         // ended) re-runs this effect for the same seed — never reload the
-        // section then; only a new seed, a manual refresh, or an API-key/
-        // library change does.
+        // section then if its seed and refresh request are unchanged.
         val currentReady = recommendationState
         if (currentReady is FullPlayerRecommendationState.Ready &&
             currentReady.seedUri == track.uri &&
@@ -246,21 +244,22 @@ fun FullPlayerScreen(
                 artist = effectiveArtist.orEmpty(),
                 title = effectiveTitle.orEmpty(),
                 limit = FULL_PLAYER_RECOMMENDATION_PAGE_SIZE,
-                libraryTracks = allTracks
+                libraryTracks = allTracks,
+                refresh = recommendationRefresh != lastLoadedRecommendationRefresh
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            LastfmResult.Failure(error.message ?: "Could not load recommendations")
+            RecommendationResult.Failure("Could not load recommendations")
         }
         recommendationState = when (result) {
-            is LastfmResult.Success -> FullPlayerRecommendationState.Ready(
+            is RecommendationResult.Success -> FullPlayerRecommendationState.Ready(
                 seedUri = track.uri,
                 seedArtist = effectiveArtist.orEmpty(),
                 seedTitle = effectiveTitle.orEmpty(),
                 tracks = result.tracks.distinctBy(::recommendationKey)
             )
-            is LastfmResult.Failure -> FullPlayerRecommendationState.Error(
+            is RecommendationResult.Failure -> FullPlayerRecommendationState.Error(
                 seedUri = track.uri,
                 message = result.message
             )
@@ -318,7 +317,7 @@ fun FullPlayerScreen(
         artworkUri
     }
 
-    fun requestFallbackArtwork(track: LastfmTrack) {
+    fun requestFallbackArtwork(track: Recommendation) {
         val key = recommendationKey(track)
         if (key in fallbackArtworkRequested) return
         fallbackArtworkRequested = fallbackArtworkRequested + key
@@ -361,7 +360,7 @@ fun FullPlayerScreen(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                LastfmResult.Failure(error.message ?: "Could not load more recommendations")
+                RecommendationResult.Failure("Could not load more recommendations")
             }
 
             val stillCurrent = (recommendationState as? FullPlayerRecommendationState.Ready)
@@ -374,7 +373,7 @@ fun FullPlayerScreen(
             }
 
             when (result) {
-                is LastfmResult.Success -> {
+                is RecommendationResult.Success -> {
                     val existingKeys = currentReady.tracks.mapTo(mutableSetOf(), ::recommendationKey)
                     val additions = result.tracks
                         .distinctBy(::recommendationKey)
@@ -392,7 +391,7 @@ fun FullPlayerScreen(
                         app.recommendationPreviewManager.setDiscoverExtensionPending(false)
                     }
                 }
-                is LastfmResult.Failure -> {
+                is RecommendationResult.Failure -> {
                     recommendationState = stillCurrent.copy(
                         loadingMore = false,
                         loadMoreError = result.message
@@ -477,7 +476,7 @@ fun FullPlayerScreen(
         }
     }
 
-    fun saveRecommendation(recommendation: LastfmTrack, playlist: Playlist) {
+    fun saveRecommendation(recommendation: Recommendation, playlist: Playlist) {
         val key = recommendationKey(recommendation)
         if (key in previewState.savingKeys || key in previewState.queuedKeys ||
             key in previewState.permanentKeys
@@ -806,7 +805,7 @@ fun FullPlayerScreen(
                                         recommendations = if (enabled) readyRecommendations else emptyList()
                                     )
                                 },
-                                enabled = discoverMode || !apiKey.isNullOrBlank(),
+                                enabled = discoverMode || recommendationSeedUri != null,
                                 colors = SwitchDefaults.colors(
                                     checkedTrackColor = PlayerPurple,
                                     checkedThumbColor = Color.White
@@ -817,7 +816,6 @@ fun FullPlayerScreen(
                 }
             fullPlayerRecommendations(
                 seedUri = recommendationSeedUri,
-                apiKeyConfigured = !apiKey.isNullOrBlank(),
                 state = recommendationState,
                 recommendations = readyRecommendations,
                 previewState = previewState,
@@ -892,17 +890,16 @@ fun FullPlayerScreen(
 
 private fun LazyListScope.fullPlayerRecommendations(
     seedUri: String?,
-    apiKeyConfigured: Boolean,
     state: FullPlayerRecommendationState,
-    recommendations: List<LastfmTrack>,
+    recommendations: List<Recommendation>,
     previewState: RecommendationPreviewState,
     previewPlaying: Boolean,
     fallbackArtwork: Map<String, String>,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
-    onArtworkError: (LastfmTrack) -> Unit,
-    onPreview: (LastfmTrack) -> Unit,
-    onSave: (LastfmTrack) -> Unit
+    onArtworkError: (Recommendation) -> Unit,
+    onPreview: (Recommendation) -> Unit,
+    onSave: (Recommendation) -> Unit
 ) {
     val matchingState: FullPlayerRecommendationState = seedUri?.let { currentSeedUri ->
         when (val value = state) {
@@ -932,7 +929,7 @@ private fun LazyListScope.fullPlayerRecommendations(
                     color = PrimaryText,
                     modifier = Modifier.weight(1f)
                 )
-                if (apiKeyConfigured && seedUri != null) {
+                if (seedUri != null) {
                     IconButton(onClick = { if (!previewState.active) onRefresh() }) {
                         Icon(
                             imageVector = Icons.Filled.Refresh,
@@ -945,9 +942,6 @@ private fun LazyListScope.fullPlayerRecommendations(
 
             when {
                 seedUri == null -> RecommendationMessage("Play a song to see recommendations")
-                !apiKeyConfigured -> RecommendationMessage(
-                    "Add a Last.fm API key in Settings to see recommendations"
-                )
                 recommendations.isEmpty() && (
                     matchingState is FullPlayerRecommendationState.Loading ||
                         matchingState is FullPlayerRecommendationState.Idle
@@ -1089,7 +1083,7 @@ private fun LazyListScope.fullPlayerRecommendations(
 
 @Composable
 private fun FullPlayerRecommendationRow(
-    recommendation: LastfmTrack,
+    recommendation: Recommendation,
     artworkUri: String?,
     resolving: Boolean,
     preparing: Boolean,
@@ -1142,8 +1136,7 @@ private fun FullPlayerRecommendationRow(
                     queuedPreview -> "Queued for temporary preview"
                     resolving -> "Finding a playable source..."
                     preparing -> "Downloading temporary preview..."
-                    else -> "${recommendation.artist} - " +
-                        "${(recommendation.match * 100).roundToInt()}% match"
+                    else -> recommendation.artist
                 }
             val statusIsError = saveFailure != null ||
                 (failure != null && !saving && !queued && !permanent)

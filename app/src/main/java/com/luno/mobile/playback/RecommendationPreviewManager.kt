@@ -7,7 +7,7 @@ import androidx.media3.common.Player
 import com.luno.mobile.data.artwork.ArtworkStorage
 import com.luno.mobile.data.db.entity.DownloadState
 import com.luno.mobile.data.db.entity.Track
-import com.luno.mobile.data.discovery.LastfmTrack
+import com.luno.mobile.data.discovery.Recommendation
 import com.luno.mobile.data.discovery.normalizedRecommendationKey
 import com.luno.mobile.data.repository.DownloadRepository
 import com.luno.mobile.data.repository.PlaylistAddOutcome
@@ -46,7 +46,7 @@ import okhttp3.Request
 data class RecommendationPreviewState(
     val active: Boolean = false,
     val seedUri: String? = null,
-    val recommendations: List<LastfmTrack> = emptyList(),
+    val recommendations: List<Recommendation> = emptyList(),
     val discoverMode: Boolean = false,
     val waitingKeys: Set<String> = emptySet(),
     val resolvingKeys: Set<String> = emptySet(),
@@ -79,7 +79,7 @@ data class ResolvedRecommendation(
 )
 
 private data class PreviewAsset(
-    val recommendation: LastfmTrack,
+    val recommendation: Recommendation,
     val file: File,
     val sourceUrl: String,
     val thumbnailUrl: String,
@@ -107,15 +107,15 @@ class RecommendationPreviewManager(
     private val appScope: CoroutineScope,
     private val downloadRepository: DownloadRepository,
     private val playlistRepository: PlaylistRepository,
-    private val resolver: suspend (LastfmTrack) -> Result<ResolvedRecommendation> =
+    private val resolver: suspend (Recommendation) -> Result<ResolvedRecommendation> =
         { recommendation -> resolveRecommendation(recommendation, previewMode = true) },
-    private val durableResolver: suspend (LastfmTrack) -> Result<ResolvedRecommendation> =
+    private val durableResolver: suspend (Recommendation) -> Result<ResolvedRecommendation> =
         { recommendation -> resolveRecommendation(recommendation, previewMode = false) },
-    private val discoverRecommendations: suspend (MediaTrack) -> Result<List<LastfmTrack>> =
+    private val discoverRecommendations: suspend (MediaTrack) -> Result<List<Recommendation>> =
         { Result.success(emptyList()) },
     private val previewDownloader: suspend (
         ResolvedRecommendation,
-        LastfmTrack,
+        Recommendation,
         String?,
         File
     ) -> Result<MediaTrack> = { resolved, recommendation, artworkUri, target ->
@@ -377,7 +377,7 @@ class RecommendationPreviewManager(
     /** Enables or disables automatic recommendation playback around normal tracks. */
     fun setDiscoverMode(
         enabled: Boolean,
-        recommendations: List<LastfmTrack> = emptyList()
+        recommendations: List<Recommendation> = emptyList()
     ) {
         val currentTrack: MediaTrack?
         val controllerAtToggle: MusicController?
@@ -578,7 +578,7 @@ class RecommendationPreviewManager(
     }
 
     /** Appends a fetched page without replacing the currently playing item. */
-    fun appendRecommendations(seedUri: String, recommendations: List<LastfmTrack>): Boolean {
+    fun appendRecommendations(seedUri: String, recommendations: List<Recommendation>): Boolean {
         if (recommendations.isEmpty()) return false
         synchronized(lock) {
             if (_state.value.seedUri != seedUri) return false
@@ -707,7 +707,7 @@ class RecommendationPreviewManager(
     /** Passively prepares the first five recommendations without changing playback. */
     fun prefetchRecommendations(
         seedUri: String,
-        recommendations: List<LastfmTrack>,
+        recommendations: List<Recommendation>,
         artworkByKey: Map<String, String?>
     ) {
         val targets = recommendations
@@ -871,7 +871,7 @@ class RecommendationPreviewManager(
 
     fun prefetchFirstRecommendation(
         seedUri: String,
-        recommendation: LastfmTrack,
+        recommendation: Recommendation,
         artworkUri: String?
     ) {
         prefetchRecommendations(
@@ -883,7 +883,7 @@ class RecommendationPreviewManager(
 
     fun startPreview(
         seedUri: String,
-        recommendations: List<LastfmTrack>,
+        recommendations: List<Recommendation>,
         startIndex: Int,
         artworkByKey: Map<String, String?>,
         deferUntilCurrentEnds: Boolean = false,
@@ -1394,8 +1394,8 @@ class RecommendationPreviewManager(
                 return true
             }
 
-            // Keep every press inside Discover while Last.fm or the first
-            // preview download is pending. Repeated presses are idempotent;
+            // Keep every press inside Discover while recommendations load or the
+            // first preview download is pending. Repeated presses are idempotent;
             // they must never spill into the physical library queue.
             synchronized(lock) { advanceToDeferredRecommendation = true }
             return true
@@ -1497,7 +1497,7 @@ class RecommendationPreviewManager(
         if (previous != null) return controller.skipToPreviousPlaybackItem()
         if (!discoverMode) return false
 
-        val recommendations: List<LastfmTrack>
+        val recommendations: List<Recommendation>
         val seedUri: String?
         val currentRecommendationIndex: Int
         synchronized(lock) {
@@ -1519,7 +1519,7 @@ class RecommendationPreviewManager(
     }
 
     suspend fun saveToPlaylist(
-        recommendation: LastfmTrack,
+        recommendation: Recommendation,
         playlistId: Long,
         artworkUri: String?
     ): Result<RecommendationSaveOutcome> {
@@ -1902,7 +1902,7 @@ class RecommendationPreviewManager(
 
     private suspend fun awaitRecommendationWindow(
         sessionGeneration: Long,
-        recommendations: List<LastfmTrack>,
+        recommendations: List<Recommendation>,
         nextRecommendationIndex: Int
     ): Boolean {
         val minimumCurrentIndex = minimumCurrentIndexForRecommendation(nextRecommendationIndex)
@@ -2291,7 +2291,7 @@ class RecommendationPreviewManager(
             DownloadState.FAILED,
             DownloadState.CANCELLED
         )
-        fun recommendationKey(track: LastfmTrack): String =
+        fun recommendationKey(track: Recommendation): String =
             normalizedRecommendationKey(track)
 
         internal fun hasReachedPrefetchThreshold(
@@ -2307,10 +2307,10 @@ class RecommendationPreviewManager(
             preparedTrackCount > IMMEDIATE_PREVIEW_AHEAD_COUNT
 
         internal fun recommendationsForSession(
-            recommendations: List<LastfmTrack>,
+            recommendations: List<Recommendation>,
             startIndex: Int,
             discoverMode: Boolean
-        ): List<LastfmTrack> {
+        ): List<Recommendation> {
             if (recommendations.isEmpty()) return emptyList()
             val firstIndex = startIndex.coerceIn(0, recommendations.lastIndex)
             return if (discoverMode) {
@@ -2324,7 +2324,7 @@ class RecommendationPreviewManager(
 
         internal fun retainPreparedRecommendationKeys(
             preparedKeys: Set<String>,
-            recommendations: List<LastfmTrack>
+            recommendations: List<Recommendation>
         ): Set<String> = preparedKeys.intersect(recommendations.map(::recommendationKey).toSet())
 
         /**
@@ -2429,7 +2429,7 @@ class RecommendationPreviewManager(
         }
 
         private suspend fun resolveRecommendation(
-            recommendation: LastfmTrack,
+            recommendation: Recommendation,
             previewMode: Boolean
         ): Result<ResolvedRecommendation> {
             val operation = {
@@ -2449,7 +2449,7 @@ class RecommendationPreviewManager(
         }
 
         private fun resolveRecommendationBlocking(
-            recommendation: LastfmTrack,
+            recommendation: Recommendation,
             previewMode: Boolean
         ): Result<ResolvedRecommendation> = runCatching {
             val search = WebSearchService.searchYouTube(
@@ -2486,7 +2486,7 @@ class RecommendationPreviewManager(
         private suspend fun downloadPreview(
             context: Context,
             resolved: ResolvedRecommendation,
-            recommendation: LastfmTrack,
+            recommendation: Recommendation,
             artworkUri: String?,
             target: File
         ): Result<MediaTrack> = withContext(Dispatchers.IO) {
@@ -2644,7 +2644,7 @@ class RecommendationPreviewManager(
             else -> "audio"
         }
 
-        private fun safeName(track: LastfmTrack): String =
+        private fun safeName(track: Recommendation): String =
             "${track.artist}-${track.title}"
                 .replace(Regex("[^a-zA-Z0-9_-]"), "_")
                 .take(80)

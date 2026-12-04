@@ -72,13 +72,22 @@ app player/MiniPlayer Next controls. Start at these producers for UI changes,
 then trace the state owners below and the external session command path.
 
 [DiscoveryRepository](../app/src/main/java/com/luno/mobile/data/repository/DiscoveryRepository.kt)
-owns key state and recommendation filtering against normalized library artist/
-title identities. [LastfmService](../app/src/main/java/com/luno/mobile/data/discovery/LastfmService.kt)
-owns requests, similar-track → artist-top-track fallback, normalization and
-nonempty response cache keyed by artist/title/limit. Key changes clear cache.
-[LastfmKeyStore](../app/src/main/java/com/luno/mobile/data/discovery/LastfmKeyStore.kt)
-tries encrypted preferences but falls back to private plain preferences on
-initialization failure; encryption is not unconditional. Never log/export keys.
+excludes the seed, owned tracks, and duplicate artist/title identities before
+applying the page limit. [ListenBrainzService](../app/src/main/java/com/luno/mobile/data/discovery/ListenBrainzService.kt)
+uses Labs' semi-exact artist/title lookup, validates normalized metadata, then
+fetches ranked neighbors for the recording MBID. Upload labels such as
+“Official Music Video” are ignored without removing recording variants such as
+“Live” or “Remix”. Discovery sends only the seed
+metadata or MBID, not library contents or listening history. No account or key
+is required; old Last.fm preferences are left untouched and unused.
+
+Labs is unversioned and requires a named similarity algorithm. The adapter
+paces calls, honors rate-limit cooldowns, and caches raw candidate lists in a
+bounded process-local cache so requesting more results can reuse a lookup.
+Manual refresh bypasses the fresh cache; temporary failures can use stale
+positive results and are not cached as empty. No match or no neighbors yields
+an empty list, not artist-radio results. UI shows rank, not match percentages.
+Cover Art Archive URLs take precedence over the existing artwork fallback.
 
 [RecommendationPreviewManager](../app/src/main/java/com/luno/mobile/playback/RecommendationPreviewManager.kt)
 owns process-local preview preparation, sliding prefetch window, handoff,
@@ -110,18 +119,20 @@ request supersedes that saved queue snapshot.
 `MusicController.isPlaying` describes actual playback for progress/preview
 animation. Its separate `playWhenReady` flow mirrors MediaSession play intent and
 owns transport-button icons/toggling, so controls stay aligned while buffering or
-when playback is controlled from the notification. Shuffle is a mode/queue
-control only: toggling it must never start playback from idle or jump the
-current item; audio starts only from an explicit play or track tap.
+when playback is controlled from the notification. The full-player Shuffle
+toggle and Library long-press change the mode without starting playback or
+jumping the current item.
 Library and playlist shuffle choices live in private `context_shuffle`
 preferences exposed by `MusicController.contextShuffle`, rather than screen
 state. Real playlists are keyed by ID (so renaming preserves the choice), and
-virtual collections by source category/name. A collection's control updates its
-saved preference and the session only when that collection is active. Full-player
-shuffle toggles also update the active persistent source's preference. Starting
-that collection, including tapping a specific song, applies its saved choice;
-tapping a song retains that song as the start item. Temporary preview mode
-commands do not overwrite collection preferences.
+virtual collections by source category/name. The full-player toggle updates the
+active persistent source's preference; the Library long-press changes the
+session's mode only when the Library is active. Tapping Shuffle on a playlist
+starts its displayed tracks at a newly sampled random item and saves shuffle
+as enabled. Playlist Play also samples a random start when shuffle is saved
+as on, and starts at the first displayed track otherwise. Tapping a specific
+song still starts that song and uses the saved mode for the rest of the queue.
+Temporary preview mode commands do not overwrite collection preferences.
 
 Playing Next rows are interactive: tapping one calls `playQueueItem` with its
 playback-order index, which seeks to the matching raw item and starts it.
@@ -134,7 +145,9 @@ App controls call `skipToNext`; external MediaSession Next is intercepted by
 the service callback and routed through `handleSessionNext`. Both converge on
 `routeNextWithinPreview`: pending Discover handoff/recommendation/page owns Next
 before the physical library queue fallback. A visible button-only fix misses
-notification/session controls. Saving prepared assets calls `promotePreview`;
+notification/session controls. After a playback error leaves the player idle,
+physical Next prepares the new item instead of only moving the queue cursor.
+Saving prepared assets calls `promotePreview`;
 unprepared saves resolve/enqueue a durable job. UI becomes permanent only after
 actual durable completion. See [cross-boundary routes](../project_brain.md).
 
@@ -166,6 +179,9 @@ tracks do not expose an enabled membership action.
   item while a deferred context is prepared. Library-sized fencing/restoration
   tests bound real session timeline rebuilds and retain source identity, position,
   play intent and shuffle, including paused playback at either queue edge.
+- [PlaylistShuffleTest](../app/src/test/java/com/luno/mobile/ui/library/PlaylistShuffleTest.kt):
+  playlist Shuffle taps and Play with shuffle enabled request a random starting
+  track without reordering the source list; ordered Play still starts at index zero.
 - [MusicServiceTest](../app/src/test/java/com/luno/mobile/playback/MusicServiceTest.kt):
   service recreation restores full queues with duplicate items, exact shuffle
   traversal, position/modes, edits/clearing, preview isolation and legacy fallback.
@@ -182,7 +198,7 @@ tracks do not expose an enabled membership action.
   transport icons use session play intent; ready recommendations keep the artist
   line and expose a separate Ready to play icon.
 - [DiscoveryRepositoryTest](../app/src/test/java/com/luno/mobile/data/repository/DiscoveryRepositoryTest.kt),
-  [LastfmServiceTest](../app/src/test/java/com/luno/mobile/data/discovery/LastfmServiceTest.kt),
+  [ListenBrainzServiceTest](../app/src/test/java/com/luno/mobile/data/discovery/ListenBrainzServiceTest.kt),
   [RecommendationArtworkServiceTest](../app/src/test/java/com/luno/mobile/data/discovery/RecommendationArtworkServiceTest.kt).
 - [NotificationPermissionPolicyTest](../app/src/test/java/com/luno/mobile/playback/NotificationPermissionPolicyTest.kt),
   [MusicControllerInstrumentedTest](../app/src/androidTest/java/com/luno/mobile/playback/MusicControllerInstrumentedTest.kt):
@@ -191,9 +207,9 @@ tracks do not expose an enabled membership action.
 
 For session/UI changes directly check app and external Next, notification
 permission, background playback, Activity recreation/process restart and
-preview/save failure recovery as relevant. Live Last.fm/YouTube behavior and
-Android Keystore fallback require integration/device evidence; mocks do not
-establish provider availability. See [operations](android-development.md).
+preview/save failure recovery as relevant. Live ListenBrainz/YouTube behavior
+requires integration/device evidence; mocks do not establish provider
+availability. See [operations](android-development.md).
 
 ## Temporary song videos
 

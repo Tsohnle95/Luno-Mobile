@@ -25,6 +25,17 @@ import java.util.concurrent.Executors
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+internal fun recoverNextAfterPlaybackError(player: Player): Boolean {
+    if (player.playbackState != Player.STATE_IDLE || player.playerError == null ||
+        !player.hasNextMediaItem()
+    ) return false
+
+    // Seeking changes the queue cursor but does not leave idle after a source error.
+    player.seekToNextMediaItem()
+    player.prepare()
+    return true
+}
+
 class MusicService : MediaSessionService() {
 
     companion object {
@@ -122,12 +133,13 @@ class MusicService : MediaSessionService() {
             controller: MediaSession.ControllerInfo,
             playerCommand: Int
         ): Int {
-            if (playerCommand == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM &&
-                (application as? LunoApp)
+            if (playerCommand == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM) {
+                val handledByDiscover = (application as? LunoApp)
                     ?.recommendationPreviewManager
                     ?.handleSessionNext() == true
-            ) {
-                return SessionResult.RESULT_ERROR_NOT_SUPPORTED
+                if (handledByDiscover || recoverNextAfterPlaybackError(mediaSession.player)) {
+                    return SessionResult.RESULT_ERROR_NOT_SUPPORTED
+                }
             }
             return SessionResult.RESULT_SUCCESS
         }

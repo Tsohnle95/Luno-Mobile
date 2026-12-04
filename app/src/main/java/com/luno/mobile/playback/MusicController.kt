@@ -406,7 +406,7 @@ class MusicController @JvmOverloads constructor(
         return dispatchPlayback(request)
     }
 
-    /** Plays a context in shuffle mode from a random item. */
+    /** Plays a context from a random item and saves shuffle for its persistent source. */
     fun playShuffled(tracks: List<MediaTrack>, playlistId: Long? = null): Boolean {
         if (released) return true
         if (tracks.isEmpty()) return true
@@ -416,6 +416,9 @@ class MusicController @JvmOverloads constructor(
             shuffle = true,
             playlistId = playlistId
         )
+        request.items[request.startIndex].takeUnless { it.isTransient }?.playbackSource?.let { source ->
+            if (!shuffleFor(source)) rememberContextShuffle(source, true)
+        }
         return dispatchPlayback(request)
     }
 

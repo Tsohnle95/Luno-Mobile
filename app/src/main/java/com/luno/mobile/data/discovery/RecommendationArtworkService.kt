@@ -8,7 +8,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-/** Finds a cover image when Last.fm does not provide usable artwork. */
+/** Finds a cover image when a recommendation does not provide usable artwork. */
 class RecommendationArtworkService(
     private val baseUrl: String = "https://api.deezer.com/search",
     private val client: OkHttpClient = defaultClient()

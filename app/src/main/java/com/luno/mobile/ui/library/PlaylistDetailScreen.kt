@@ -204,6 +204,15 @@ fun PlaylistDetailScreen(
     }
     val selectedTracks = tracks.filter { it.uri in selectedUris }
 
+    fun playAll(shuffle: Boolean) {
+        val mediaTracks = displayedTracks.map { it.toMediaTrack(playbackSource) }
+        if (shuffle) {
+            musicController.playShuffled(mediaTracks, playbackPlaylistId)
+        } else {
+            musicController.play(mediaTracks, startIndex = 0, playlistId = playbackPlaylistId, shuffle = false)
+        }
+    }
+
     fun toggleSelection(uri: String) {
         val next = if (uri in selectedUris) selectedUris - uri else selectedUris + uri
         selectedUris = next
@@ -308,16 +317,8 @@ fun PlaylistDetailScreen(
                 PlaylistHeader(
                     trackCount = tracks.size,
                     totalDurationMs = tracks.sumOf { it.durationMs },
-                    onPlayAll = {
-                        musicController.play(
-                            displayedTracks.map { it.toMediaTrack(playbackSource) },
-                            0,
-                            playbackPlaylistId
-                        )
-                    },
-                    onShuffleAll = {
-                        musicController.setContextShuffle(playbackSource, !shuffleEnabled)
-                    },
+                    onPlayAll = { playAll(shuffle = musicController.shuffleFor(playbackSource)) },
+                    onShuffleAll = { playAll(shuffle = true) },
                     onSearch = { showSearch = !showSearch },
                     searchVisible = showSearch,
                     sortMode = sortMode,

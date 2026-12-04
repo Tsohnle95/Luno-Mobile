@@ -3,6 +3,8 @@ package com.luno.mobile.playback
 import android.app.Application
 import android.content.Context
 import androidx.media3.common.MediaItem
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.media3.exoplayer.ExoPlayer
@@ -25,6 +27,42 @@ class MusicServiceTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         android.util.AtomicFile(java.io.File(context.filesDir, "playback_queue.json")).delete()
         context.getSharedPreferences("playback_queue_cursor", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    @Test
+    fun `next only prepares an idle player with an error and a next item`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val player = ExoPlayer.Builder(context).build()
+        try {
+            val calls = mutableListOf<String>()
+            var state = Player.STATE_IDLE
+            var hasNext = true
+            var error: PlaybackException? = PlaybackException(
+                "Unreadable audio", null, PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+            )
+            val forwardingPlayer = object : ForwardingPlayer(player) {
+                override fun getPlaybackState() = state
+                override fun getPlayerError() = error
+                override fun hasNextMediaItem() = hasNext
+                override fun seekToNextMediaItem() { calls += "next" }
+                override fun prepare() { calls += "prepare" }
+            }
+            assertThat(recoverNextAfterPlaybackError(forwardingPlayer)).isTrue()
+            assertThat(calls).containsExactly("next", "prepare").inOrder()
+            calls.clear()
+
+            hasNext = false
+            assertThat(recoverNextAfterPlaybackError(forwardingPlayer)).isFalse()
+            hasNext = true
+            state = Player.STATE_READY
+            assertThat(recoverNextAfterPlaybackError(forwardingPlayer)).isFalse()
+            state = Player.STATE_IDLE
+            error = null
+            assertThat(recoverNextAfterPlaybackError(forwardingPlayer)).isFalse()
+            assertThat(calls).isEmpty()
+        } finally {
+            player.release()
+        }
     }
 
     @Test

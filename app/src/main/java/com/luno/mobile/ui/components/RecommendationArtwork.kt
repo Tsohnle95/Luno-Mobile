@@ -22,7 +22,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.luno.mobile.data.discovery.LastfmTrack
+import com.luno.mobile.data.discovery.Recommendation
 import com.luno.mobile.data.discovery.normalizedRecommendationKey
 import com.luno.mobile.ui.theme.Dimens
 import kotlin.math.PI
@@ -160,7 +160,7 @@ fun RecommendationArtwork(
  */
 @Composable
 fun RecommendationArtworkImage(
-    recommendation: LastfmTrack,
+    recommendation: Recommendation,
     artworkUri: String?,
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(Dimens.cornerMedium),

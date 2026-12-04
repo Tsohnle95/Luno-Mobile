@@ -42,7 +42,6 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.UploadFile
@@ -104,7 +103,6 @@ import com.luno.mobile.ui.components.MiniPlayer
 import com.luno.mobile.ui.components.PlaylistPickerSheet
 import com.luno.mobile.ui.components.playlistAddMessage
 import com.luno.mobile.ui.create.CreatePlaylistSheet
-import com.luno.mobile.ui.discover.LastfmKeyDialog
 import com.luno.mobile.ui.navigation.LunoNavHost
 import com.luno.mobile.ui.navigation.Routes
 import com.luno.mobile.ui.theme.AccentGreen
@@ -156,7 +154,6 @@ fun MainShell(
     var miniPlayerPlaylistTrackUri by rememberSaveable { mutableStateOf<String?>(null) }
     // Drawer settings state.
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
-    var showLastfmKeyDialog by remember { mutableStateOf(false) }
     var showAppUpdates by rememberSaveable { mutableStateOf(false) }
     var pendingManifestExport by remember { mutableStateOf<LibraryManifest?>(null) }
     var manifestExportBusy by remember { mutableStateOf(false) }
@@ -173,7 +170,7 @@ fun MainShell(
     // Green-loader transition mask. It is set to `true` BEFORE every
     // navigation (see the call sites below) so the black layer with the
     // spinner is already opaque when the new screen composes — the screen
-    // can never flash in early. Discover also reports its Last.fm request
+    // can never flash in early. Discover also reports its recommendation request
     // through this state so its page is not revealed with a second loader.
     var transitionMask by remember { mutableStateOf(false) }
     val app = context.applicationContext as com.luno.mobile.LunoApp
@@ -619,14 +616,6 @@ fun MainShell(
                         }
                     )
                     DrawerItem(
-                        icon = Icons.Filled.Key,
-                        label = "Last.fm API key",
-                        onClick = {
-                            scope.launch { drawerState.close() }
-                            showLastfmKeyDialog = true
-                        }
-                    )
-                    DrawerItem(
                         icon = Icons.Filled.History,
                         label = "Recently played",
                         onClick = {
@@ -963,24 +952,6 @@ fun MainShell(
                             Text("Cancel", color = SecondaryText)
                         }
                     }
-                )
-            }
-
-            // Last.fm API key (Settings drawer + Discover) — stored
-            // encrypted via DiscoveryRepository; never logged or exported.
-            if (showLastfmKeyDialog) {
-                val currentKey by app.discoveryRepository.apiKey.collectAsState()
-                LastfmKeyDialog(
-                    currentKey = currentKey,
-                    onSave = { key ->
-                        app.discoveryRepository.setApiKey(key)
-                        showLastfmKeyDialog = false
-                    },
-                    onClear = {
-                        app.discoveryRepository.clearApiKey()
-                        showLastfmKeyDialog = false
-                    },
-                    onDismiss = { showLastfmKeyDialog = false }
                 )
             }
 

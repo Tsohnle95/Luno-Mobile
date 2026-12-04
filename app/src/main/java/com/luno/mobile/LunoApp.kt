@@ -7,7 +7,7 @@ import android.util.Log
 import androidx.work.Configuration
 import com.luno.mobile.data.db.AppDatabase
 import com.luno.mobile.data.db.entity.Track
-import com.luno.mobile.data.discovery.LastfmResult
+import com.luno.mobile.data.discovery.RecommendationResult
 import com.luno.mobile.data.repository.DiscoveryRepository
 import com.luno.mobile.data.repository.DownloadRepository
 import com.luno.mobile.data.repository.LibraryData
@@ -151,7 +151,7 @@ class LunoApp : Application(), Configuration.Provider {
         )
         libraryTransferRepository = LibraryTransferRepository(database, downloadRepository)
         musicFolderRepository = MusicFolderRepository(this)
-        discoveryRepository = DiscoveryRepository(this)
+        discoveryRepository = DiscoveryRepository()
         recommendationArtworkService = RecommendationArtworkService()
         musicFolderImportManager = MusicFolderImportManager(
             appScope = appScope,
@@ -177,8 +177,8 @@ class LunoApp : Application(), Configuration.Provider {
                     limit = RecommendationPreviewManager.RECOMMENDATION_PAGE_SIZE,
                     libraryTracks = database.trackDao().getAllTracksOnce()
                 )) {
-                    is LastfmResult.Success -> Result.success(result.tracks)
-                    is LastfmResult.Failure -> Result.failure(
+                    is RecommendationResult.Success -> Result.success(result.tracks)
+                    is RecommendationResult.Failure -> Result.failure(
                         IllegalStateException(result.message)
                     )
                 }

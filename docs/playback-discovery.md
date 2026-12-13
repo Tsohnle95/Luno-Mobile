@@ -155,7 +155,7 @@ actual durable completion. See [cross-boundary routes](../project_brain.md).
 
 Portrait FullPlayer uses a full-width artwork hero occupying 65% of its available
 viewport, fading into the neutral page. Title/artist sit below it, with Queue,
-Favorite and a horizontal three-dot options menu to their right. A white seek bar
+Favorite and a horizontal three-dot options menu to their right. A seek bar
 precedes repeat, previous, purple Play/Pause, next and shuffle controls. No app
 footer or top back arrow appears; Android Back returns to the prior screen.
 Metadata, seek and transport controls sit near the bottom of the initial viewport,
@@ -164,6 +164,23 @@ Discover mode
 and recommendations appear only after scrolling; Discover mode uses an explicit
 on/off switch, with no downward arrow or scroll-hint text. Session intent and
 preview Next routing remain the owners of control state and advancement.
+
+Seeking uses the shared
+[ScrubBar](../app/src/main/java/com/luno/mobile/ui/components/ScrubBar.kt), not a
+Material slider. A horizontal drag previews the target time in a bubble over the
+thumb and commits on release. Pressing within a thumb-sized grab radius keeps the
+current time instead of seeking to the exact pixel under the finger, so an
+imprecise grab on an hour-long track does not jump the playhead; grabbing and
+releasing without a horizontal drag does not seek at all. Lifting the finger while
+dragging reduces the scrub rate in four re-anchored stages (½×, ¼×, ⅛×, and
+FINE); each threshold ticks the haptic feedback and colors the thumb/rate chip,
+and the rate badge remains visible so the active sensitivity is explicit. While
+the finger is moving vertically, horizontal seeking is frozen, so sideways drift
+during the lift cannot skip ahead. Scrub previews and seeks truncate to whole
+seconds, matching the bubble and elapsed label, so FINE lands on an exact second
+rather than a hidden fraction. Hour-plus tracks format as `h:mm:ss`. The
+component exposes adjustable accessibility semantics and can be reused wherever a
+playback timeline is shown.
 
 Both mini-player placements share a circled-plus action between Favorite and
 Play/Pause. It opens the existing playlist picker for a snapshot of the tapped
@@ -197,6 +214,12 @@ tracks do not expose an enabled membership action.
 - [FullPlayerRecommendationStatusTest](../app/src/test/java/com/luno/mobile/ui/player/FullPlayerRecommendationStatusTest.kt):
   transport icons use session play intent; ready recommendations keep the artist
   line and expose a separate Ready to play icon.
+- [ScrubberModelTest](../app/src/test/java/com/luno/mobile/ui/components/ScrubberModelTest.kt),
+  [ScrubBarTest](../app/src/test/java/com/luno/mobile/ui/components/ScrubBarTest.kt):
+  rate thresholds/hysteresis, thumb-grab and axis-intent protection, re-anchored
+  slow scrubbing, whole-second targets, clamping, hour-plus formatting, no-op
+  thumb release, touch commit, accessibility progress action and disabled unknown
+  duration.
 - [DiscoveryRepositoryTest](../app/src/test/java/com/luno/mobile/data/repository/DiscoveryRepositoryTest.kt),
   [ListenBrainzServiceTest](../app/src/test/java/com/luno/mobile/data/discovery/ListenBrainzServiceTest.kt),
   [RecommendationArtworkServiceTest](../app/src/test/java/com/luno/mobile/data/discovery/RecommendationArtworkServiceTest.kt).

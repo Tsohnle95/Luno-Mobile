@@ -2,11 +2,7 @@ package com.luno.mobile.ui.player
 
 import android.widget.Toast
 import android.content.res.Configuration
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,8 +44,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -70,7 +64,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalConfiguration
@@ -88,6 +81,7 @@ import com.luno.mobile.playback.MusicController
 import com.luno.mobile.playback.RecommendationPreviewManager
 import com.luno.mobile.playback.RecommendationPreviewState
 import com.luno.mobile.playback.RecommendationSaveOutcome
+import com.luno.mobile.ui.components.ScrubBar
 import com.luno.mobile.ui.components.PlaylistPickerSheet
 import com.luno.mobile.ui.components.ArtworkImage
 import com.luno.mobile.ui.components.RecommendationArtworkImage
@@ -601,71 +595,12 @@ fun FullPlayerScreen(
                                     color = SecondaryText)
                             }
 
-                            // Scrub bar with m:ss time labels
-                            val maxDuration = duration.coerceAtLeast(0L).toFloat()
-                            var sliderPosition by rememberSaveable(currentTrack?.uri) {
-                                mutableStateOf(0f)
-                            }
-                            var isScrubbing by rememberSaveable(currentTrack?.uri) {
-                                mutableStateOf(false)
-                            }
-                            val progressTarget = progress.toFloat().coerceIn(0f, maxDuration)
-                            // The controller samples Media3 every 250 ms. Interpolate those
-                            // samples locally so the thumb and elapsed time move every frame
-                            // instead of visibly stepping between controller updates.
-                            val animatedProgress = key(currentTrack?.uri) {
-                                val value by animateFloatAsState(
-                                    targetValue = progressTarget,
-                                    animationSpec = tween(
-                                        durationMillis = PROGRESS_SAMPLE_INTERVAL_MS,
-                                        easing = LinearEasing
-                                    ),
-                                    label = "playbackProgress"
-                                )
-                                value
-                            }
-                            val scrubValue = if (isScrubbing) sliderPosition else animatedProgress
-                            Slider(
-                                value = scrubValue,
-                                onValueChange = {
-                                    sliderPosition = it
-                                    isScrubbing = true
-                                },
-                                onValueChangeFinished = {
-                                    musicController.seekTo(sliderPosition.toLong())
-                                    isScrubbing = false
-                                },
-                                valueRange = 0f..maxDuration.coerceAtLeast(1f),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color.White,
-                                    activeTrackColor = Color.White,
-                                    inactiveTrackColor = Color.White.copy(alpha = 0.30f)
-                                ),
-                                // The track draws the thumb using the same center as its line.
-                                thumb = { Box(Modifier.size(10.dp)) },
-                                track = { state ->
-                                    Canvas(Modifier.fillMaxWidth().height(10.dp)) {
-                                        val fraction = (state.value / state.valueRange.endInclusive.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                                        val middle = size.height / 2f
-                                        drawLine(Color.White.copy(alpha = 0.30f), Offset(0f, middle), Offset(size.width, middle), 2.dp.toPx())
-                                        drawLine(Color.White, Offset(0f, middle), Offset(size.width * fraction, middle), 2.dp.toPx())
-                                        drawCircle(Color.White, radius = 5.dp.toPx(), center = Offset(size.width * fraction, middle))
-                                    }
-                                }
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = formatTime(scrubValue.toLong()),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = SecondaryText
-                                )
-                                Text(
-                                    text = formatTime(duration.coerceAtLeast(0L)),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = SecondaryText
+                            key(currentTrack?.uri) {
+                                ScrubBar(
+                                    positionMs = progress,
+                                    durationMs = duration,
+                                    onSeek = musicController::seekTo,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
 
@@ -1204,17 +1139,4 @@ private fun RecommendationMessage(message: String) {
         color = SecondaryText,
         modifier = Modifier.padding(vertical = Dimens.paddingMedium)
     )
-}
-
-private const val PROGRESS_SAMPLE_INTERVAL_MS = 250
-
-/**
- * Formats milliseconds as `m:ss`, matching the desktop `utils.py format_time`
- * and the Flet prototype's `format_time_ms`.
- */
-internal fun formatTime(ms: Long): String {
-    val seconds = (ms.coerceAtLeast(0L)) / 1000
-    val minutes = seconds / 60
-    val remainingSeconds = seconds % 60
-    return "$minutes:${remainingSeconds.toString().padStart(2, '0')}"
 }

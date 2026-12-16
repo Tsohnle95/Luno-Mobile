@@ -1,57 +1,35 @@
 # Luno Mobile
 
-<p align="center">
-  <a href="https://github.com/Tsohnle95/Luno-Mobile/releases/latest">
-    <img src="docs/assets/releases/luno-mobile-banner.png" alt="Luno Mobile — Your music. Your library." />
-  </a>
-</p>
+I wanted to take the music I’d collected on my Mac with me. Once the songs are on my phone, I want to be able to put my headphones on, hit play and forget about whether I have a signal.
+
+Luno Mobile is the Android player I built for that.
+
+**[Download the Android APK](https://github.com/Tsohnle95/Luno-Mobile/releases/latest)** · Android 10 or later · [Updating an existing install](ANDROID_RELEASES.md)
 
 <p align="center">
-  <a href="https://github.com/Tsohnle95/Luno-Mobile/releases/latest">
-    <img src="docs/assets/releases/download-android.png" alt="Download Luno Mobile for Android" width="320" height="64" />
-  </a>
-  <br />
-  <sub>Universal APK · Android 10 or later</sub>
+  <img src="docs/assets/releases/luno-mobile-screen.jpg" width="310" alt="Luno’s Android home screen showing favourite songs, playlists, recently played albums and the current track">
 </p>
 
-Luno Mobile brings local listening, playlists, and music discovery together in
-one offline-first Android music player.
+## Picking up where I left off
 
-## Made for your music
+The little player at the bottom remembers more than the song. When I open Luno again, my queue is still there, the track is at the same spot and repeat is how I left it.
 
-- **Keep your collection close.** Browse music on your device, save favorites,
-  and organize tracks into playlists.
-- **Pick up where you left off.** Your queue, current track, playback position,
-  and repeat mode are restored when you reopen the app.
-- **Find something new.** Explore music with previews, then save the tracks you
-  want to keep.
+You can browse the music on your phone, save favourites and make playlists offline. Looking for something new? Connect to the internet to preview tracks and download the ones you want to keep.
 
-## Download
+## Coming from a Mac?
 
-Get the latest universal APK from the [Luno Mobile release page](https://github.com/Tsohnle95/Luno-Mobile/releases/latest).
-It supports Android 10 and later. Updating an existing installation keeps your
-library; see the [install and update guide](ANDROID_RELEASES.md) for details.
+[Luno Desktop](https://github.com/Tsohnle95/Luno-Desktop) and the Android app understand the same [library export format](contracts/library-export/v1/README.md). You can use either app on its own.
 
-## Build from source
+## Build it yourself
 
-Luno Mobile is built with Kotlin and Jetpack Compose. Room stores library data,
-Media3 handles playback, and WorkManager runs background downloads and sync.
+I used Kotlin and Jetpack Compose for the app, Room for the library, Media3 for playback and WorkManager for background downloads.
 
-Clone the repository with its pinned NewPipeExtractor submodule, then run the
-project verification gate:
+You’ll need the Android SDK, Java 17 and a Java 11 compiler for NewPipeExtractor. Clone with submodules so you get that dependency too.
 
-```bash
+```sh
 git clone --recurse-submodules https://github.com/Tsohnle95/Luno-Mobile.git
 cd Luno-Mobile
-python3 scripts/verify.py
+./gradlew :app:assembleDebug
 ```
 
-The build needs Java 17, a Java 11 compiler toolchain for NewPipeExtractor, and
-the Android SDK. See [development setup and verification](docs/android-development.md)
-for setup and device coverage.
-
-## Works with Luno Desktop
-
-Mobile and Desktop share the path-free library transfer v1 format. See the
-[transfer contract](contracts/library-export/v1/README.md) and
-[Luno Desktop](https://github.com/Tsohnle95/Luno-Desktop).
+See the [Android development guide](docs/android-development.md) for setup and tests, or run `python3 scripts/verify.py` for the full set of checks.
